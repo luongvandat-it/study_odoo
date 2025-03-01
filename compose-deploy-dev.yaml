@@ -1,0 +1,26 @@
+services:  
+  redis:
+    image: redis:7
+    container_name: ${PROJECT_NAME}-redis
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    restart: always
+
+  odoo:
+    image: ${REGISTRY_USERNAME}/${PROJECT_NAME}:${LATEST_TAG}
+    ports:
+      - "9998:8069"
+      - "8072:8072"
+    volumes:
+      - ./custom_addons:/opt/odoo/custom_addons
+      - ./.env:/opt/odoo/.env
+      - ./config:/opt/odoo/config/
+      - odoo-var-data:/var/lib/odoo
+      - odoo-root-data:/root
+    depends_on:
+      - redis
+
+volumes:
+  odoo-var-data:
+  odoo-root-data:

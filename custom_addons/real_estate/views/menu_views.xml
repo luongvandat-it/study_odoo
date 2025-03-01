@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<odoo>
+    <menuitem id="real_estate_root"
+        name="Real Estate"
+        sequence="10" 
+        web_icon="real_estate,static/description/icon.png" />
+
+    <!-- Advertisements -->
+    <menuitem id="real_estate_menu"
+        name="Advertisements"
+        sequence="1"
+        parent="real_estate_root" />
+
+    <menuitem
+        id="real_estate_advertisement_menu_action"
+        name="Properties"
+        parent="real_estate_menu"
+        action="estate_property_action"
+        sequence="1" />
+
+    <!-- Settings -->
+    <menuitem id="real_estate_setting_menu"
+        name="Settings"
+        sequence="99"
+        parent="real_estate_root" />
+
+    <menuitem
+        id="real_estate_setting_type_menu_action"
+        name="Property Type"
+        parent="real_estate_setting_menu"
+        action="estate_property_type_action"
+        sequence="1" />
+
+    <menuitem
+        id="real_estate_setting_tag_menu_action"
+        name="Property Tag"
+        parent="real_estate_setting_menu"
+        action="estate_property_tag_action"
+        sequence="2" />
+</odoo>

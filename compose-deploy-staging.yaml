@@ -1,0 +1,27 @@
+services:
+  redis:
+    image: redis:7
+    container_name: ${PROJECT_NAME}-redis
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    restart: always
+
+  odoo:
+    image: ${REGISTRY_USERNAME}/${PROJECT_NAME}:${LATEST_TAG}
+    ports:
+      - "9997:8069"
+    volumes:
+      - ./custom_addons:/opt/odoo/custom_addons
+      - ./.env:/opt/odoo/.env
+      - ./config:/opt/odoo/config/
+      - viettin-docker_odoo-var-data:/var/lib/odoo
+      - viettin-docker_odoo-root-data:/root
+    depends_on:
+      - redis
+
+volumes:
+  viettin-docker_odoo-var-data:
+    external: true
+  viettin-docker_odoo-root-data:
+    external: true

@@ -1,0 +1,43 @@
+services:  
+  db:
+    image: postgres:16
+    container_name: postgres-db
+    hostname: postgres-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+    - pg-data:/var/lib/postgresql/data
+    ports:
+    - "5432:5432"
+    restart: always
+
+  redis:
+    image: redis:7
+    container_name: ${PROJECT_NAME}-redis
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    restart: always
+
+  odoo:
+    build:
+      context: .
+    ports:
+      - "8069:8069"
+      - "8072:8072"
+    volumes:
+      - ./custom_addons:/opt/odoo/custom_addons
+      - ./.env:/opt/odoo/.env
+      - ./config:/opt/odoo/config/
+      - odoo-var-data:/var/lib/odoo
+      - odoo-root-data:/root
+    depends_on:
+      - db
+      - redis
+    restart: always
+
+volumes:
+  pg-data:
+  odoo-var-data:
+  odoo-root-data:

@@ -1,0 +1,128 @@
+name: CI/CD Pipeline Viettin Dev Enviroment
+
+on:
+  pull_request:
+    types:
+      - closed
+    branches:
+      - dev
+
+jobs:
+  deploy-dev:
+    name: Build and Deploy with Health Check and Rollback
+    runs-on: ubuntu-22.04
+    if: github.event.pull_request.merged == true
+
+    env:
+      DOCKER_BUILDKIT: 1
+      COMPOSE_DOCKER_CLI_BUILD: 1
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Log in to Docker Hub
+      uses: docker/login-action@v2
+      with:
+        username: ${{ secrets.DOCKER_USERNAME }}
+        password: ${{ secrets.DOCKER_PASSWORD }}
+
+    - name: Build and push Docker image
+      uses: docker/build-push-action@v5
+      with:
+        context: .
+        push: true
+        tags: ${{ secrets.DOCKER_REGISTRY }}/${{ secrets.PROJECT_NAME }}:${{ github.sha }}
+        cache-from: type=registry,ref=${{ secrets.DOCKER_REGISTRY }}/${{ secrets.PROJECT_NAME }}:buildcache
+        cache-to: type=registry,ref=${{ secrets.DOCKER_REGISTRY }}/${{ secrets.PROJECT_NAME }}:buildcache,mode=max
+
+    - name: Deploy to Dev
+      run: |
+        # Start SSH agent and add private key
+        eval "$(ssh-agent -s)"
+        echo "${{ secrets.SSH_PRIVATE_KEY }}" | ssh-add -
+
+        # Create deployment script
+        cat << 'EOF' > deploy_script.sh
+        #!/bin/bash
+        set -exo pipefail
+
+        # Backup old .env files
+        if [[ -f "${{ secrets.PROJECT_PATH }}/.env" ]]; then
+          cp "${{ secrets.PROJECT_PATH }}/.env" "${{ secrets.PROJECT_PATH }}/.env.backup.$(date +'%Y-%m-%d_%H-%M-%S')"
+        fi
+
+        # Backup old custom_addons folder
+        if [[ -d "${{ secrets.PROJECT_PATH }}/custom_addons" ]]; then
+          rm -rf "${{ secrets.PROJECT_PATH }}/custom_addons_backup"
+          mv "${{ secrets.PROJECT_PATH }}/custom_addons" "${{ secrets.PROJECT_PATH }}/custom_addons_backup"
+        fi
+
+        echo "${{ secrets.ODOO_CONF }}" > "${{ secrets.PROJECT_PATH }}/config/odoo.conf"
+        echo "${{ secrets.FULL_ENV }}" > "${{ secrets.PROJECT_PATH }}/.env"
+        echo "LATEST_TAG=${{ github.sha }}" >> "${{ secrets.PROJECT_PATH }}/.env"
+        chmod 600 "${{ secrets.PROJECT_PATH }}/.env"
+
+        echo "Prune all unused images last 4h..."
+        docker image prune -a --force --filter 'until=4h'
+
+        echo "Starting new container..."
+        cd ${{ secrets.PROJECT_PATH }}
+        docker compose down
+        docker compose up -d
+
+        echo "Waiting 10 seconds to allow the application to stabilize..."
+        sleep 10
+
+        echo "Checking application health..."
+        HEALTH_CHECK_URL=${{ secrets.PROJECT_DOMAIN_NAME }}
+        RETRIES=3
+        while [[ $RETRIES -gt 0 ]]; do
+          HTTP_STATUS=$(curl --silent --output /dev/null --write-out "%{http_code}" -L "$HEALTH_CHECK_URL")
+
+          if [[ "$HTTP_STATUS" -eq 200 ]]; then
+              echo "Application is healthy!"
+              echo "${{ github.sha }}" > "./.last_successful_tag"
+              break
+          else
+              echo "Health check failed with status $HTTP_STATUS, retrying in 5 seconds..."
+              sleep 5
+              RETRIES=$((RETRIES-1))
+          fi
+        done
+
+        if [ $RETRIES -eq 0 ]; then
+          echo "Health check failed after retries! Rolling back to the previous version..."
+
+          LATEST_BACKUP=$(ls -t "${{ secrets.PROJECT_PATH }}/.env.backup."* | head -n 1)
+          if [ -f "$LATEST_BACKUP" ]; then
+            cp "$LATEST_BACKUP" "${{ secrets.PROJECT_PATH }}/.env"
+            echo "Previous .env restored."
+
+            if [[ -d "${{ secrets.PROJECT_PATH }}/custom_addons_backup" ]]; then
+              rm -rf "${{ secrets.PROJECT_PATH }}/custom_addons"
+              mv "${{ secrets.PROJECT_PATH }}/custom_addons_backup" "${{ secrets.PROJECT_PATH }}/custom_addons"
+            fi
+
+            echo "Rolling back to the previous version..."
+            docker compose down
+            docker compose up -d
+          else
+            echo "No backup .env file found. Rollback failed!"
+            exit 1
+          fi
+        fi
+        EOF
+
+        # Install sshpass for password-based authentication
+        sudo apt-get update && sudo apt-get install -y sshpass
+
+        # Transfer and execute the deployment script
+        sshpass -p "${{ secrets.SSH_PASSWORD }}" ssh -o StrictHostKeyChecking=no ${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }} "mkdir -p ${{ secrets.PROJECT_PATH }}/config/ && cd ${{ secrets.PROJECT_PATH }} && rm -rf custom_addons"
+        sshpass -p "${{ secrets.SSH_PASSWORD }}" scp -r -o StrictHostKeyChecking=no ./custom_addons ${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }}:${{ secrets.PROJECT_PATH }}/custom_addons
+        sshpass -p "${{ secrets.SSH_PASSWORD }}" scp -o StrictHostKeyChecking=no compose-deploy-dev.yaml ${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }}:${{ secrets.PROJECT_PATH }}/compose.yaml
+        sshpass -p "${{ secrets.SSH_PASSWORD }}" scp -o StrictHostKeyChecking=no deploy_script.sh ${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }}:${{ secrets.PROJECT_PATH }}/deploy_script.sh
+        sshpass -p "${{ secrets.SSH_PASSWORD }}" ssh -o StrictHostKeyChecking=no ${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }} "bash ${{ secrets.PROJECT_PATH }}/deploy_script.sh && rm ${{ secrets.PROJECT_PATH }}/deploy_script.sh"
