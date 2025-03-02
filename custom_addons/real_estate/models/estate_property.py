@@ -1,10 +1,17 @@
 from odoo import models, fields, api
+from odoo.exceptions import UserError
 from datetime import date, timedelta
 
 
 class EstateProperty(models.Model):
     _name = 'estate.property'
     _description = 'Estate Property'
+
+    _order = 'id desc'
+    _sql_constraints = [
+        ('check_expected_price', 'CHECK(expected_price >= 0)', 'Expected price should be positive!'),
+        ('check_selling_price', 'CHECK(selling_price >= 0)', 'Selling price should be positive!'),
+    ]
 
     active = fields.Boolean(default=True)
     bedrooms = fields.Integer(
@@ -45,10 +52,19 @@ class EstateProperty(models.Model):
     state = fields.Selection(
         selection=[
             ('new', 'New'),
+            ('sold', 'Sold'),
+            ('cancelled', 'Cancelled'),
+        ],
+        string='State',
+        default='new'
+    )
+    status = fields.Selection(
+        selection=[
+            ('new', 'New'),
             ('offer_received', 'Offer Received'),
             ('offer_accepted', 'Offer Accepted'),
         ],
-        string='State',
+        string='Status',
         default='new'
     )
     selling_price = fields.Float(
@@ -109,6 +125,32 @@ class EstateProperty(models.Model):
         else:
             self.garden_area = 0
             self.garden_orientation = ''
+
+    @api.constrains('selling_price')
+    def _check_selling_price(self):
+        for record in self:
+            if record.selling_price < (record.expected_price * 0.9):
+                raise UserError("Selling price should be at least 90% of expected price")
+
+    def _check_is_not_new(self, error_message):
+        if self.state != 'new':
+            raise UserError(error_message)
+
+    def action_on_sold(self):
+        if self.state == 'sold':
+            return True
+        elif self.state == 'cancelled':
+            raise UserError("You can't sold a cancelled estate property")
+        else:
+            self.state = 'sold'
+
+    def action_on_cancel(self):
+        if self.state == 'cancelled':
+            return True
+        elif self.state == 'sold':
+            raise UserError("You can't cancel a sold estate property")
+        else:
+            self.state = 'cancelled'
 
     # def _search_is_ongoing(self, operator, value):
     #     if operator not in ['=', '!=']:

@@ -46,3 +46,9 @@ some fields are not copied when duplicating the record
 
 # self.env[model_name] returns an instance of the given model
 # One2many is virtual relationship
+# public methods should return something because xml will call with rpc
+# Must use float_compare and float_is_zero of odoo.tools.float_utils
+# Prefer sql more than python
+# readonly
+# invisible
+# required
