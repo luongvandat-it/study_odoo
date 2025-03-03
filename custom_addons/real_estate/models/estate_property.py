@@ -106,6 +106,14 @@ class EstateProperty(models.Model):
         'property_id',
         string='Offers',
     )
+    # description = fields.Char(related="partner_id.name")
+
+    def unlink(self):
+        for record in self:
+            if record.state == 'sold':
+                raise UserError("You can't delete a sold estate property.")
+
+        return super().unlink()
 
     @api.depends('living_area', 'garden_area')
     def _compute_total_area(self):

@@ -1,4 +1,5 @@
 from odoo import models, fields, api
+from odoo.exceptions import UserError
 from datetime import timedelta
 
 
@@ -11,7 +12,10 @@ class EstatePropertyOffer(models.Model):
         ('check_offer_price', 'CHECK(price >= 0)', 'Offer price should be positive!'),
     ]
 
-    price = fields.Float(string="Price")
+    price = fields.Float(
+        string="Price",
+        required=True
+    )
     status = fields.Selection(
         selection=[
             ('accepted', 'Accepted'),
@@ -39,6 +43,39 @@ class EstatePropertyOffer(models.Model):
         compute='_compute_date_deadline',
         inverse='_inverse_date_deadline',
     )
+    property_type_id = fields.Many2one(
+        'estate.property.type',
+        related='property_id.property_type_id',
+        string="Property Type",
+        store=True,
+        readonly=True
+    )
+
+    def _check_offer_price(self, vals):
+        property_id = vals.get('property_id') or self.property_id.id
+        if property_id and 'price' in vals:
+            max_price = max(self.env['estate.property.offer'].search([
+                ('property_id', '=', property_id),
+            ]).mapped('price'), default=0)
+
+            if vals['price'] <= max_price:
+                raise UserError("Offer price should be greater than the current highest price!")
+
+    @api.model
+    def create(self, vals):
+        self._check_offer_price(vals)
+        offer = super().create(vals)
+
+        if offer.property_id.status == 'new':
+            offer.property_id.write({'status': 'offer_received'})
+
+        return offer
+
+    def write(self, vals):
+        for record in self:
+            record._check_offer_price(vals)
+
+        return super().write(vals)
 
     @api.depends('validity')
     def _compute_date_deadline(self):

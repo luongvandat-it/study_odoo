@@ -52,3 +52,5 @@ some fields are not copied when duplicating the record
 # readonly
 # invisible
 # required
+# expr="field[@name='value']"
+# position: inside, before, after, replace, attributes

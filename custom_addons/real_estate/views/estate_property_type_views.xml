@@ -16,6 +16,11 @@
         <field name="arch" type="xml">
             <form>
                 <sheet>
+                    <div name="button_box" class="oe_button_box">
+                        <button name="action_view_offers" string="Offers" type="object" class="oe-stat-button" icon="fa-handshake-o">
+                            <field name="offer_count" widget="statinfo" />
+                        </button>
+                    </div>
                     <group>
                         <group>
                             <field name="name" />
